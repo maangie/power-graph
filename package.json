@@ -1,0 +1,10 @@
+{
+  "name": "power-graph",
+  "private": true,
+  "type": "module",
+  "description": "y=(x-5)^(x^2-64) のグラフページ",
+  "scripts": {
+    "check": "node --check calc.js && node --check app.js",
+    "test": "node --test"
+  }
+}

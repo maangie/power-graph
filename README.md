@@ -1,10 +1,17 @@
 # y = (x − 5)^(x² − 64) のグラフ
 
-関数 y = (x − 5)^(x² − 64) を描く、1 枚の HTML ページです。
-x < 5 で複素数になる部分も含めて描きます。
+関数 y = (x − 5)^(x² − 64) を描く HTML ページです。
+x < 5 で複素数になる部分も含めて描きます。外部ライブラリは使わず、SVG と JavaScript だけで描きます。
 
 - 公開ページ（非公開のアーティファクト）: https://claude.ai/artifact/CiEap4XSP1ZikeyoAYgVhh
-- 本体: `index.html`（外部ライブラリなし。インラインの SVG と JavaScript だけで描画）
+
+| ファイル | 内容 |
+|---|---|
+| `index.html` | ページの骨組みと CSS |
+| `app.js` | 図の描画と操作（`calc.js` を読み込む ES モジュール） |
+| `calc.js` | 計算だけをする関数（DOM を使わないのでテストできる） |
+| `test/` | Node 標準の `node:test` で書いたテスト |
+| `.github/workflows/test.yml` | GitHub Actions で構文チェックとテストを実行する設定 |
 
 ## 手元で開く
 
@@ -16,6 +23,22 @@ uv run -m http.server 8000
 ```
 
 ブラウザで http://localhost:8000 を開きます。
+`app.js` は ES モジュールなので、`file://` で開くと読み込めません。
+
+## テスト
+
+Node 22 以降で動きます。インストールするパッケージはありません。
+
+```sh
+npm run check   # calc.js と app.js の構文チェック
+npm test        # test/ のテストを実行
+```
+
+- `test/calc.test.js`: 計算の関数のテスト。y の値は、Python の `cmath`
+  （`complex(x - 5) ** (x * x - 64)`）で求めた 11 点の値と比べます。
+- `test/page.test.js`: `index.html` と `app.js` のつながり（読み込み、`id`、範囲のボタン）のテスト。
+
+GitHub Actions では、main への push とプルリクエストのたびに、Node 22 と 24 で同じことを実行します。
 
 ## ページの内容
 
@@ -58,6 +81,6 @@ uv run -m http.server 8000
 
 ## 確かめたこと
 
-- 主な点の値の表を Python の `cmath`（`complex(x - 5) ** (x * x - 64)`）の結果と比べ、
-  x = −10, −8, 0, 3, 4, 4.5, 5.5, 6, 7.5, 8, 9 の 11 点で一致しました。
+- 主な点の値を Python の `cmath` の結果と比べ、
+  x = −10, −8, 0, 3, 4, 4.5, 5.5, 6, 7.5, 8, 9 の 11 点で一致しました（`test/calc.test.js` に入れてあります）。
 - ブラウザのコンソールにエラーが出ないこと、幅 500px でも横にはみ出さないことを確かめました。
