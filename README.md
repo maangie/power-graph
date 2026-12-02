@@ -4,7 +4,8 @@
 x < 5 で複素数になる部分も含めて描きます。TypeScript で書き、Vite でビルドします。
 描画は SVG だけで、実行時に読み込むライブラリはありません。
 
-- 公開ページ（非公開のアーティファクト）: https://claude.ai/artifact/CiEap4XSP1ZikeyoAYgVhh
+- 公開ページ（claude.ai のアーティファクト）: https://claude.ai/artifact/CiEap4XSP1ZikeyoAYgVhh
+  - `npm run build` で作った `dist/` の `index.html` と `assets/` の JS を公開しています。
 
 | ファイル | 内容 |
 |---|---|
