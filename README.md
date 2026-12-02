@@ -4,6 +4,8 @@
 x < 5 で複素数になる部分も含めて描きます。TypeScript で書き、Vite でビルドします。
 描画は SVG だけで、実行時に読み込むライブラリはありません。
 
+このグラフを作ったきっかけは、Threads の投稿 https://www.threads.com/@altertocarlos/post/DgaKIh-kzF_ です。
+
 - 公開ページ（claude.ai のアーティファクト）: https://claude.ai/artifact/CiEap4XSP1ZikeyoAYgVhh
   - `npm run build` で作った `dist/` の `index.html` と `assets/` の JS を公開しています。
 
