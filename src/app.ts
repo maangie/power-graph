@@ -1,43 +1,79 @@
 /**
- * グラフページの描画と操作。計算は calc.js に任せ、ここでは SVG を描いて入力に応える。
+ * グラフページの描画と操作。計算は calc.ts に任せ、ここでは SVG を描いて入力に応える。
  */
-import { logAbs, theta, sup, sci, fmtY, fmtTheta, findMinX, nice, symlog, kindOf } from './calc.js'
+import { logAbs, theta, sup, sci, fmtY, fmtTheta, findMinX, nice, symlog, kindOf } from './calc'
 
-const $ = id => document.getElementById(id)
+/** 副図の縦軸の種類。'sym' は対称な対数目盛、'unit' は y / |y|。 */
+type Mode = 'sym' | 'unit'
+
+/** 標本点。L は log₁₀|y|、t は偏角。 */
+interface Point {
+  x: number
+  L: number
+  t: number
+}
+
+/** 図の座標変換と大きさ。 */
+interface Geo {
+  X: (x: number) => number
+  Y: (v: number) => number
+  W: number
+  H: number
+}
+
+/**
+ * id から要素を取り出す。見つからなければ例外を投げる。
+ * @param id - 要素の id
+ * @returns 要素
+ */
+const $ = <T extends Element = HTMLElement>(id: string): T => {
+  const el = document.getElementById(id)
+  if (!el) throw new Error(`#${id} がありません`)
+  return el as unknown as T
+}
+
 const xMin = findMinX()
 const BINS = 16
 const M = { l: 64, r: 44, t: 14, b: 34 }
-const s1 = $('s1')
-const s2 = $('s2')
+const s1 = $<SVGSVGElement>('s1')
+const s2 = $<SVGSVGElement>('s2')
+const loInput = $<HTMLInputElement>('lo')
+const hiInput = $<HTMLInputElement>('hi')
 let lo = -12
 let hi = 12
-let mode = 'sym'
-let cur = null
-let geo1 = null
-let geo2 = null
+let mode: Mode = 'sym'
+let cur: number | null = null
+let geo1: Geo | null = null
+let geo2: Geo | null = null
 
 $('minNote').textContent =
   `6 < x < 8 では y < 1 の谷になり、x ≈ ${xMin.toFixed(4)} で最小値 y ≈ ${sci(logAbs(xMin))} をとります。`
 try {
-  const r = JSON.parse(localStorage.getItem('pg-range'))
-  if (r && r[0] < r[1]) [lo, hi] = r
+  const r: unknown = JSON.parse(localStorage.getItem('pg-range') ?? 'null')
+  if (Array.isArray(r) && typeof r[0] === 'number' && typeof r[1] === 'number' && r[0] < r[1]) [lo, hi] = r
 } catch (e) {}
 
 /**
  * 数を表示用の文字列にする (マイナスは '−' にする)。
- * @param {number} v - 数
- * @returns {string} 小数第 4 位までの文字列
+ * @param v - 数
+ * @returns 小数第 4 位までの文字列
  */
-const num = v => String(+v.toFixed(4)).replace('-', '−')
+const num = (v: number): string => String(+v.toFixed(4)).replace('-', '−')
+
+/**
+ * 読み取りの位置の既定値を返す (x = 7 が範囲にあれば 7、なければ範囲の中央)。
+ * @returns x の値
+ */
+const defaultX = (): number => lo < 7 && hi > 7 ? 7 : (lo + hi) / 2
 
 /**
  * 表示範囲 [lo, hi] から x を等間隔に取り、log₁₀|y| と偏角を求める。
- * @param {number} W - 描画領域の幅 (ピクセル)。点の数を決めるのに使う
- * @returns {{x: number, L: number, t: number}[]} 標本点の配列
+ * @param W - 描画領域の幅 (ピクセル)。点の数を決めるのに使う
+ * @returns 標本点の配列
  */
-const sample = W => {
+const sample = (W: number): Point[] => {
   const n = Math.max(800, Math.min(6000, Math.round(W * 5)))
-  const pts = []
+  const pts: Point[] = []
   for (let i = 0; i < n; i++) {
     const x = lo + (hi - lo) * i / (n - 1)
     if (x !== 5) pts.push({ x, L: logAbs(x), t: theta(x) })
@@ -47,10 +83,10 @@ const sample = W => {
 
 /**
  * cos θ の段階 k に対応する線の色を返す (負の実数 = 赤、純虚数 = 灰、正の実数 = 青)。
- * @param {number} k - 段階 (0〜BINS)
- * @returns {string} CSS の色
+ * @param k - 段階 (0〜BINS)
+ * @returns CSS の色
  */
-const binColor = k => {
+const binColor = (k: number): string => {
   const t = k / BINS
   if (t >= .5) return `color-mix(in oklab,var(--pos) ${Math.round((t - .5) * 200)}%,var(--mid))`
   return `color-mix(in oklab,var(--mid) ${Math.round(t * 200)}%,var(--neg))`
@@ -58,19 +94,19 @@ const binColor = k => {
 
 /**
  * SVG の座標があふれないよう ±10000 ピクセルに収める。
- * @param {number} v - 座標
- * @returns {number} 収めた座標
+ * @param v - 座標
+ * @returns 収めた座標
  */
-const clampPx = v => Math.max(-1e4, Math.min(1e4, v))
+const clampPx = (v: number): number => Math.max(-1e4, Math.min(1e4, v))
 
 /**
  * x 軸の目盛と縦の補助線の SVG を作る。
- * @param {function(number): number} X - x を横の座標に変える関数
- * @param {number} H - 図の高さ
- * @param {number} W - 図の幅。520 未満なら目盛の数字を 1 つおきにする
- * @returns {string} SVG の文字列
+ * @param X - x を横の座標に変える関数
+ * @param H - 図の高さ
+ * @param W - 図の幅。520 未満なら目盛の数字を 1 つおきにする
+ * @returns SVG の文字列
  */
-const xAxis = (X, H, W) => {
+const xAxis = (X: (x: number) => number, H: number, W: number): string => {
   const st = nice(hi - lo)
   let g = ''
   for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) {
@@ -85,9 +121,9 @@ const xAxis = (X, H, W) => {
 
 /**
  * 主図 (log₁₀|y| の曲線) を描く。線は cos θ の段階ごとに 1 本の path にまとめる。
- * @returns {void}
+ * @returns なし
  */
-const draw1 = () => {
+const draw1 = (): void => {
   const W = s1.clientWidth
   const H = s1.clientHeight
   if (!W || !H) return
@@ -104,8 +140,8 @@ const draw1 = () => {
   const pad = Math.max(1, (y1 - y0) * .06)
   y0 -= pad
   y1 += pad
-  const X = x => M.l + (x - lo) / (hi - lo) * (W - M.l - M.r)
-  const Y = l => M.t + (y1 - l) / (y1 - y0) * (H - M.t - M.b)
+  const X = (x: number) => M.l + (x - lo) / (hi - lo) * (W - M.l - M.r)
+  const Y = (l: number) => M.t + (y1 - l) / (y1 - y0) * (H - M.t - M.b)
   geo1 = { X, Y, W, H }
   let g = xAxis(X, H, W)
   const st = Math.max(1, nice(y1 - y0))
@@ -153,9 +189,9 @@ const draw1 = () => {
 
 /**
  * 副図 (実部と虚部) を描く。mode が 'sym' なら対称な対数目盛、'unit' なら y / |y| を描く。
- * @returns {void}
+ * @returns なし
  */
-const draw2 = () => {
+const draw2 = (): void => {
   const W = s2.clientWidth
   const H = s2.clientHeight
   if (!W || !H) return
@@ -167,7 +203,7 @@ const draw2 = () => {
     if (isFinite(p.L) && Math.abs(p.x - 5) > near) kExp = Math.min(kExp, p.L)
   }
   kExp = Math.floor(isFinite(kExp) ? kExp : 0)
-  const f = (L, c) => {
+  const f = (L: number, c: number): number => {
     if (mode === 'unit') return c
     if (!isFinite(L)) return c === 0 ? 0 : Math.sign(c) * 1e6
     return c === 0 ? 0 : symlog(L + Math.log10(Math.abs(c)), c, kExp)
@@ -179,8 +215,8 @@ const draw2 = () => {
       if (Math.abs(s.x - 5) > near) top = Math.max(top, Math.abs(s.re), Math.abs(s.im))
     }
   }
-  const X = x => M.l + (x - lo) / (hi - lo) * (W - M.l - M.r)
-  const Y = v => M.t + (top - v) / (2 * top) * (H - M.t - M.b)
+  const X = (x: number) => M.l + (x - lo) / (hi - lo) * (W - M.l - M.r)
+  const Y = (v: number) => M.t + (top - v) / (2 * top) * (H - M.t - M.b)
   geo2 = { X, Y, W, H }
   let g = xAxis(X, H, W)
   const ticks = [0]
@@ -196,7 +232,7 @@ const draw2 = () => {
     g += `<line x1="${M.l}" x2="${W - M.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${stroke}"/>`
     g += `<text x="${M.l - 8}" y="${Y(v) + 4}" text-anchor="end">${lab}</text>`
   }
-  const path = key => ser.map((s, i) => {
+  const path = (key: 're' | 'im') => ser.map((s, i) => {
     const brk = i === 0 || (ser[i - 1].x - 5) * (s.x - 5) < 0
     return `${brk ? 'M' : 'L'}${X(s.x).toFixed(1)} ${clampPx(Y(s[key])).toFixed(1)}`
   }).join('')
@@ -204,7 +240,7 @@ const draw2 = () => {
   g += `<g clip-path="url(#c2)" fill="none" stroke-width="2"><path d="${path('re')}" style="stroke:var(--s1)"/>`
   g += `<path d="${path('im')}" style="stroke:var(--s2)" opacity=".9"/></g>`
   const last = ser[ser.length - 1]
-  if (W >= 420) {
+  if (W >= 420 && last) {
     g += `<text x="${W - M.r + 6}" y="${Math.min(H - M.b, Math.max(M.t + 10, Y(last.re) + 4))}">Re</text>`
     g += `<text x="${W - M.r + 6}" y="${Math.min(H - M.b, Math.max(M.t + 24, Y(last.im) + 18))}">Im</text>`
   }
@@ -217,17 +253,18 @@ const draw2 = () => {
 
 /**
  * x の位置に縦線と点を描き、読み取り欄に値を出す。
- * @param {number} x - x の値
- * @returns {void}
+ * @param x - x の値
+ * @returns なし
  */
-const show = x => {
+const show = (x: number): void => {
   cur = x
   $('rx').textContent = num(x)
   $('ry').textContent = fmtY(x)
   $('ra').textContent = sci(logAbs(x))
   $('rt').textContent = fmtTheta(x)
-  for (const [geo, id, yv] of [[geo1, 'h1', logAbs(x)], [geo2, 'h2', null]]) {
-    const el = $(id)
+  const marks: [Geo | null, string, number | null][] = [[geo1, 'h1', logAbs(x)], [geo2, 'h2', null]]
+  for (const [geo, id, yv] of marks) {
+    const el = document.getElementById(id)
     if (!geo || !el) continue
     const px = geo.X(x)
     let h = `<line x1="${px}" x2="${px}" y1="${M.t}" y2="${geo.H - M.b}" stroke="var(--ink)" stroke-width="1"/>`
@@ -239,30 +276,30 @@ const show = x => {
 }
 
 /**
- * 両方の図を描き直し、読み取りの位置を保つ (はじめは x = 7 か範囲の中央)。
- * @returns {void}
+ * 両方の図を描き直し、読み取りの位置を保つ。
+ * @returns なし
  */
-const drawAll = () => {
+const drawAll = (): void => {
   draw1()
   draw2()
-  show(cur ?? (lo < 7 && hi > 7 ? 7 : (lo + hi) / 2))
+  show(cur ?? defaultX())
 }
 
 /**
  * 表示範囲を変える。範囲は ±50 に収め、ブラウザに保存する。
- * @param {number} a - x の最小
- * @param {number} b - x の最大
- * @returns {void}
+ * @param a - x の最小
+ * @param b - x の最大
+ * @returns なし
  */
-const setRange = (a, b) => {
+const setRange = (a: number, b: number): void => {
   if (!(isFinite(a) && isFinite(b)) || b - a < .01) return
   lo = Math.max(-50, a)
   hi = Math.min(50, b)
   cur = null
-  $('lo').value = lo
-  $('hi').value = hi
-  for (const btn of document.querySelectorAll('[data-r]')) {
-    btn.setAttribute('aria-pressed', btn.dataset.r === `${lo},${hi}`)
+  loInput.value = String(lo)
+  hiInput.value = String(hi)
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-r]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.r === `${lo},${hi}`))
   }
   try {
     localStorage.setItem('pg-range', JSON.stringify([lo, hi]))
@@ -272,25 +309,25 @@ const setRange = (a, b) => {
 
 /**
  * 副図の縦軸の種類を変える。
- * @param {'sym'|'unit'} m - 'sym' は対称な対数目盛、'unit' は y / |y|
- * @returns {void}
+ * @param m - 縦軸の種類
+ * @returns なし
  */
-const setMode = m => {
+const setMode = (m: Mode): void => {
   mode = m
-  $('mSym').setAttribute('aria-pressed', m === 'sym')
-  $('mUnit').setAttribute('aria-pressed', m === 'unit')
+  $('mSym').setAttribute('aria-pressed', String(m === 'sym'))
+  $('mUnit').setAttribute('aria-pressed', String(m === 'unit'))
   draw2()
-  show(cur)
+  show(cur ?? defaultX())
 }
 
 /**
  * 図の上のポインタの位置から x を求めて show に渡すようにする。
- * @param {SVGSVGElement} svg - 対象の図
- * @param {function(): ?object} getGeo - その図の座標変換を返す関数
- * @returns {void}
+ * @param svg - 対象の図
+ * @param getGeo - その図の座標変換を返す関数
+ * @returns なし
  */
-const track = (svg, getGeo) => {
-  const move = e => {
+const track = (svg: SVGSVGElement, getGeo: () => Geo | null): void => {
+  const move = (e: PointerEvent) => {
     const geo = getGeo()
     if (!geo) return
     const r = svg.getBoundingClientRect()
@@ -301,26 +338,26 @@ const track = (svg, getGeo) => {
   svg.addEventListener('pointerdown', move)
 }
 
-for (const btn of document.querySelectorAll('[data-r]')) {
+for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-r]')) {
   btn.addEventListener('click', () => {
-    const [a, b] = btn.dataset.r.split(',').map(Number)
+    const [a, b] = (btn.dataset.r ?? '').split(',').map(Number)
     setRange(a, b)
   })
 }
-for (const id of ['lo', 'hi']) {
-  $(id).addEventListener('change', () => setRange(parseFloat($('lo').value), parseFloat($('hi').value)))
+for (const input of [loInput, hiInput]) {
+  input.addEventListener('change', () => setRange(parseFloat(loInput.value), parseFloat(hiInput.value)))
 }
 $('mSym').addEventListener('click', () => setMode('sym'))
 $('mUnit').addEventListener('click', () => setMode('unit'))
 track(s1, () => geo1)
 track(s2, () => geo2)
-$('f1').addEventListener('keydown', e => {
+$('f1').addEventListener('keydown', (e: KeyboardEvent) => {
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   e.preventDefault()
   const st = (hi - lo) / 200
-  show(Math.max(lo, Math.min(hi, cur + (e.key === 'ArrowRight' ? st : -st))))
+  show(Math.max(lo, Math.min(hi, (cur ?? defaultX()) + (e.key === 'ArrowRight' ? st : -st))))
 })
-$('tbl').tBodies[0].innerHTML = [-10, -8, 0, 3, 4, 4.5, 5.5, 6, xMin, 7.5, 8, 9].map(x => (
+$<HTMLTableElement>('tbl').tBodies[0].innerHTML = [-10, -8, 0, 3, 4, 4.5, 5.5, 6, xMin, 7.5, 8, 9].map(x => (
   `<tr><td>${num(x)}</td><td>${fmtY(x)}</td><td>${sci(logAbs(x))}</td><td>${kindOf(x)}</td></tr>`
 )).join('')
 const ro = new ResizeObserver(() => drawAll())

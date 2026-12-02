@@ -1,44 +1,44 @@
 # y = (x − 5)^(x² − 64) のグラフ
 
 関数 y = (x − 5)^(x² − 64) を描く HTML ページです。
-x < 5 で複素数になる部分も含めて描きます。外部ライブラリは使わず、SVG と JavaScript だけで描きます。
+x < 5 で複素数になる部分も含めて描きます。TypeScript で書き、Vite でビルドします。
+描画は SVG だけで、実行時に読み込むライブラリはありません。
 
 - 公開ページ（非公開のアーティファクト）: https://claude.ai/artifact/CiEap4XSP1ZikeyoAYgVhh
 
 | ファイル | 内容 |
 |---|---|
-| `index.html` | ページの骨組みと CSS |
-| `app.js` | 図の描画と操作（`calc.js` を読み込む ES モジュール） |
-| `calc.js` | 計算だけをする関数（DOM を使わないのでテストできる） |
-| `test/` | Node 標準の `node:test` で書いたテスト |
-| `.github/workflows/test.yml` | GitHub Actions で構文チェックとテストを実行する設定 |
+| `index.html` | ページの骨組みと CSS。`src/app.ts` を読み込む |
+| `src/app.ts` | 図の描画と操作 |
+| `src/calc.ts` | 計算だけをする関数（DOM を使わないのでテストできる） |
+| `test/` | Vitest のテスト |
+| `vite.config.ts` | Vite と Vitest の設定 |
+| `tsconfig.json` | TypeScript の設定（型チェックだけに使い、変換は Vite がする） |
+| `.github/workflows/test.yml` | GitHub Actions で型チェック・テスト・ビルドを実行する設定 |
 
-## 手元で開く
+## 使い方
 
-`file://` ではなく、ローカルサーバーを立てて開きます。
+Node 22.12 以降か 24 以降が必要です。
 
 ```sh
-cd power-graph
-uv run -m http.server 8000
+npm ci              # パッケージを入れる (typescript・vite・vitest。どれも開発用)
+npm run dev         # 開発用サーバー (http://localhost:5173)
+npm run typecheck   # tsc で型チェック
+npm test            # Vitest でテスト
+npm run build       # dist/ にビルド
+npm run preview     # ビルドした dist/ を配信して確かめる
 ```
 
-ブラウザで http://localhost:8000 を開きます。
-`app.js` は ES モジュールなので、`file://` で開くと読み込めません。
+`dist/` は相対パスで読み込むようにビルドするので、どのディレクトリに置いても動きます。
 
 ## テスト
 
-Node 22 以降で動きます。インストールするパッケージはありません。
-
-```sh
-npm run check   # calc.js と app.js の構文チェック
-npm test        # test/ のテストを実行
-```
-
-- `test/calc.test.js`: 計算の関数のテスト。y の値は、Python の `cmath`
+- `test/calc.test.ts`: 計算の関数のテスト。y の値は、Python の `cmath`
   （`complex(x - 5) ** (x * x - 64)`）で求めた 11 点の値と比べます。
-- `test/page.test.js`: `index.html` と `app.js` のつながり（読み込み、`id`、範囲のボタン）のテスト。
+- `test/page.test.ts`: `index.html` と `src/app.ts` のつながり（読み込み、`id`、範囲のボタン）のテスト。
+  ファイルは Vite の `?raw` で文字列として読み込みます。
 
-GitHub Actions では、main への push とプルリクエストのたびに、Node 22 と 24 で同じことを実行します。
+GitHub Actions では、main への push とプルリクエストのたびに、Node 22 と 24 で型チェック・テスト・ビルドを実行します。
 
 ## ページの内容
 
@@ -82,5 +82,5 @@ GitHub Actions では、main への push とプルリクエストのたびに、
 ## 確かめたこと
 
 - 主な点の値を Python の `cmath` の結果と比べ、
-  x = −10, −8, 0, 3, 4, 4.5, 5.5, 6, 7.5, 8, 9 の 11 点で一致しました（`test/calc.test.js` に入れてあります）。
+  x = −10, −8, 0, 3, 4, 4.5, 5.5, 6, 7.5, 8, 9 の 11 点で一致しました（`test/calc.test.ts` に入れてあります）。
 - ブラウザのコンソールにエラーが出ないこと、幅 500px でも横にはみ出さないことを確かめました。
